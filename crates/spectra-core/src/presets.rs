@@ -748,6 +748,9 @@ fn classify_git_stderr(stderr: &str) -> GitFailure {
         || text.contains("unknown revision")
         || text.contains("did not match any")
         || text.contains("invalid object")
+        || text.contains("unable to read tree")
+        || text.contains("bad object")
+        || text.contains("not a valid object name")
     {
         GitFailure::NoSuchCommit
     } else if text.contains("could not resolve host")
@@ -1000,6 +1003,13 @@ mod tests {
         );
         assert_eq!(
             classify_git_stderr("fatal: remote error: upload-pack: not our ref abc"),
+            GitFailure::NoSuchCommit
+        );
+        // Newer git words a missing commit differently.
+        assert_eq!(
+            classify_git_stderr(
+                "fatal: unable to read tree (3f9c2e1a7b5d4c0e9f8a1b2c3d4e5f6a7b8c9d0e)"
+            ),
             GitFailure::NoSuchCommit
         );
         assert_eq!(
