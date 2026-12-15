@@ -739,6 +739,10 @@ const CHANGE_METADATA_KNOWN_KEYS: [&str; 7] = [
 /// `--strict` 下都會失敗。這是刻意的 divergence，訊息的「Known keys」仍照 OpenSpec。
 const SPECTRA_METADATA_KEYS: [&str; 4] =
     ["created_by", "created_with", "archived_by", "archived_at"];
+/// OpenSpec 2.4.0 adds `preset` to the known keys (a change records the preset it uses
+/// there). It is accepted here, but the "Known keys" list in the message stays the 2.0.0
+/// one that the golden pins; the list only shows up next to some *other* unknown key.
+const PRESET_METADATA_KEYS: [&str; 1] = ["preset"];
 
 /// `readUnknownChangeMetadataKeys`：`.openspec.yaml` 的 top-level key 中不認得、也不是
 /// `x-` 擴充 key 的，依 JS `.sort()`（UTF-16 code unit）排序。檔案不存在、讀不到或
@@ -773,6 +777,7 @@ fn unknown_change_metadata_keys(change_dir: &std::path::Path) -> Vec<String> {
         .filter(|key| {
             !CHANGE_METADATA_KNOWN_KEYS.contains(&key.as_str())
                 && !SPECTRA_METADATA_KEYS.contains(&key.as_str())
+                && !PRESET_METADATA_KEYS.contains(&key.as_str())
                 && !EXTENSION_KEY.is_match(key)
         })
         .collect();

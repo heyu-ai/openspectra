@@ -655,6 +655,8 @@ pub enum SchemaSource {
     Package,
     Project,
     User,
+    /// `schemas/<name>/` inside a linked preset collection (see [`crate::presets`]).
+    Preset,
 }
 
 impl std::fmt::Display for SchemaSource {
@@ -663,6 +665,7 @@ impl std::fmt::Display for SchemaSource {
             Self::Package => f.write_str("package"),
             Self::Project => f.write_str("project"),
             Self::User => f.write_str("user"),
+            Self::Preset => f.write_str("preset"),
         }
     }
 }
@@ -1057,6 +1060,15 @@ pub fn user_schemas_dir() -> Option<std::path::PathBuf> {
     )
 }
 
+/// The per-user data folder OpenSpec keeps its state in (`.../openspec`): the
+/// parent of [`user_schemas_dir`], so both follow the same platform rules.
+/// Downloaded preset collections live under `<this>/presets`.
+pub fn global_data_dir() -> Option<std::path::PathBuf> {
+    user_schemas_dir()?
+        .parent()
+        .map(std::path::Path::to_path_buf)
+}
+
 /// Pure resolver behind [`user_schemas_dir`], matching [`crate::global_config`]'s
 /// platform rules (#232, probed against oracle 3.0.0): on macOS the oracle
 /// always uses `$HOME/Library/Application Support/openspec/schemas` and ignores
@@ -1161,6 +1173,14 @@ pub fn resolve_schema(
     explicit: Option<&str>,
     change: Option<&crate::change::Change>,
 ) -> anyhow::Result<ResolvedSchema> {
+    // A change that records a preset runs that preset's schema (probed against
+    // OpenSpec 2.4.0: it beats a same-named project schema). Only `--schema`
+    // outranks it.
+    if let (None, Some(change)) = (explicit, change) {
+        if let Some(preset) = crate::presets::preset_for_change(cfg, change)? {
+            return preset.load_schema();
+        }
+    }
     let name = explicit
         .map(str::to_string)
         .or_else(|| change.and_then(|change| change.metadata.schema.clone()))
@@ -1480,6 +1500,9 @@ fn prepare_fork_stage(
         SchemaSource::Project => Some(schemas_dir.join(source_name)),
         SchemaSource::User => user_schemas_dir().map(|dir| dir.join(source_name)),
         SchemaSource::Package => None,
+        SchemaSource::Preset => {
+            anyhow::bail!("Cannot fork '{source_name}': it comes from a preset collection")
+        }
     };
     if let Some(source_dir) = source_dir {
         copy_schema_tree(&source_dir, stage)?;
@@ -1693,6 +1716,9 @@ pub struct ArtifactStatus {
 pub struct StatusReport {
     pub change_name: String,
     pub schema_name: String,
+    /// The preset the change uses; the key is omitted when it uses none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
     pub is_complete: bool,
     pub is_planning_complete: bool,
     pub apply_requires: Vec<String>,
@@ -1982,6 +2008,7 @@ fn derive_status_with_skipped(
     Ok(StatusReport {
         change_name: change_name.to_string(),
         schema_name: schema.name.clone(),
+        preset: None,
         is_complete: complete,
         is_planning_complete: planning_complete,
         apply_requires: schema.apply_requires.clone(),
@@ -2139,7 +2166,12 @@ pub fn status(
     } else {
         std::collections::HashSet::new()
     };
-    derive_status_with_skipped(&change.name, &change.dir, &schema, &skipped)
+    let mut report = derive_status_with_skipped(&change.name, &change.dir, &schema, &skipped)?;
+    // An explicit `--schema` bypasses the preset, so don't claim the change used it.
+    if schema_name.is_none() {
+        report.preset = change.metadata.preset.clone();
+    }
+    Ok(report)
 }
 
 #[cfg(test)]
