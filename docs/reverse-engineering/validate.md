@@ -93,6 +93,10 @@ below by a unit test, since no golden fixture holds it.
   `--strict` fail on every change spectra creates. OpenSpectra treats those four
   as known (`SPECTRA_METADATA_KEYS` in `validate.rs`); the message's "Known keys"
   list still matches OpenSpec. Fixture `d56-spectra-metadata`.
+- **`preset` is a known `.openspec.yaml` key.** OpenSpec 2.4.0 added it (a change
+  records the preset it uses, see `presets.md`); `PRESET_METADATA_KEYS` in
+  `validate.rs` accepts it, while the message's "Known keys" list stays the 2.0.0 one
+  this golden pins.
 - **The 500-character requirement limit stays at 1.13.2.** OpenSpec 2.0.0
   (1.14.1, #1976) promoted it from INFO to WARNING on main specs (with a new
   message) and added a WARNING for ADDED requirements, so `--strict` fails on

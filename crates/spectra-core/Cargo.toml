@@ -18,5 +18,7 @@ chrono.workspace = true
 anyhow.workspace = true
 once_cell.workspace = true
 libc.workspace = true
+# presets: the cache folder of a downloaded collection is named after a SHA-256 of its repo URL.
+sha2.workspace = true
 icu_collator.workspace = true
 icu_locale_core.workspace = true

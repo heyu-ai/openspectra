@@ -85,6 +85,9 @@ pub struct ArtifactInstructions {
     pub change_name: String,
     pub artifact_id: String,
     pub schema_name: String,
+    /// The preset the change uses; the key is omitted when it uses none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
     pub change_dir: String,
     pub output_path: String,
     pub description: String,
@@ -771,19 +774,23 @@ pub fn artifact_instructions(
         .ok_or_else(|| anyhow::anyhow!("Artifact '{artifact_id}' not found in schema"))?;
     let change_dir = absolute_change_dir(cfg, change);
     let done_ids = done_ids(schema, &change_dir)?;
-    let (context, rules) =
-        crate::schema::read_spec_config(cfg).map_or((None, None), |mut config| {
-            (
-                // A blank context is omitted, not emitted as "": probed, the
-                // oracle drops the key for `context: ""` and `context: "   "`
-                // alike (same shape as `configured_schema_name`'s blank filter).
-                config
-                    .context
-                    .map(|context| context.trim().to_string())
-                    .filter(|context| !context.is_empty()),
-                config.rules.remove(&artifact.id),
-            )
+    // A change that uses a preset gets the preset's context and rules ahead of
+    // the project's. An explicit `--schema` for some other schema bypasses the
+    // preset, like it does for schema resolution.
+    let preset = crate::presets::preset_for_change(cfg, change)?
+        .filter(|preset| preset.schema.name() == schema.name);
+    let (project_context, project_rules) = crate::schema::read_spec_config(cfg)
+        .map_or((None, None), |mut config| {
+            (config.context.take(), config.rules.remove(&artifact.id))
         });
+    // A blank context is omitted, not emitted as "": probed, the oracle drops
+    // the key for `context: ""` and `context: "   "` alike (same shape as
+    // `configured_schema_name`'s blank filter).
+    let context = crate::presets::merge_context(
+        preset.as_ref().and_then(|preset| preset.context.as_deref()),
+        project_context.as_deref(),
+    );
+    let rules = crate::presets::merge_rules(preset.as_ref(), project_rules, &artifact.id);
     let dependencies = artifact
         .deps
         .iter()
@@ -808,6 +815,7 @@ pub fn artifact_instructions(
         change_name: change.name.clone(),
         artifact_id: artifact.id.clone(),
         schema_name: schema.name.clone(),
+        preset: preset.map(|preset| preset.name),
         change_dir: change_dir.to_string_lossy().into_owned(),
         output_path: artifact.output_path.clone(),
         description: artifact.description.clone(),
