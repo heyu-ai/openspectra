@@ -77,7 +77,7 @@ spectra decisions [KEYWORD] [--json]  # lists `### ` decisions under `## Decisio
 spectra demo                      # creates a sample change (random spx-<adjective>-<pokemon> name, one of eight themes)
 spectra park   <CHANGE> [--json]  # marks a change on hold (excluded from the active listing)
 spectra unpark <CHANGE> [--json]  # resumes a parked change
-spectra new change <NAME> [--schema S] [--agent A] [--description D] [--json]  # creates a change dir + .openspec.yaml only (kebab-case name; artifact files come later via `new artifact`)
+spectra new change <NAME> [--schema S | --preset P] [--agent A] [--description D] [--json]  # creates a change dir + .openspec.yaml only (kebab-case name; artifact files come later via `new artifact`); with presets linked the first one is used unless --schema is given (docs/reverse-engineering/presets.md)
 spectra new artifact <TYPE> [CAPABILITY] [--change <NAME>] [--stdin] [--force] [--json]  # creates one artifact (proposal|design|tasks|spec) from stdin or its built-in template, with per-type validation
 spectra schemas [--json]          # lists built-in (spec-driven, no-spec), project, and user workflow schemas
 spectra schema init <NAME> [--description TEXT] [--artifacts IDS] [--default|--no-default] [--force] [--json]  # creates a project-local workflow schema

@@ -9,6 +9,18 @@ divergences from the v2.3.1 oracle are tracked here alongside user-visible
 changes.
 
 ## [Unreleased]
+### Added
+
+- **Presets (OpenSpec 2.4.0), read side.** A project can link preset collections
+  with `presets:` in its `config.yaml` (a local `path:` or a git `repo:` +
+  `sha:`, cached under the per-user data folder). A change records `preset:`
+  instead of `schema:`; `new change` takes `--preset` (default: the first linked
+  preset; `--schema` means no preset), `status` shows `Preset:` and
+  `instructions` merges the preset's `context` and `rules` ahead of the
+  project's. The preset's schema outranks a same-named project schema.
+  `validate` no longer warns about the `preset` key. Not yet: `operations` and
+  `lifecycle` are accepted but ignored, and `preset add|update|extract` do not
+  exist. See `docs/reverse-engineering/presets.md`.
 
 ## [0.16.0] - 2026-11-16
 ### Changed

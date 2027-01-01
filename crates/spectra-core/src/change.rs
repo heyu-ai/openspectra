@@ -53,6 +53,10 @@ pub const NO_ACTIVE_CHANGES_MESSAGE: &str =
 pub struct ChangeMetadata {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
+    /// The preset this change uses (OpenSpec 2.4.0); a change records a preset
+    /// *instead of* a schema, because the preset decides the schema.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skip_specs: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -392,6 +396,9 @@ pub fn create(cfg: &Config, name: &str) -> Result<Change> {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CreateOptions<'a> {
     pub schema: Option<&'a str>,
+    /// `--preset`: must be linked, and excludes `--schema` (see
+    /// [`crate::presets::choose_for_new_change`]).
+    pub preset: Option<&'a str>,
     pub agent: Option<&'a str>,
 }
 
@@ -414,6 +421,8 @@ pub fn create_with(cfg: &Config, name: &str, options: CreateOptions<'_>) -> Resu
             cfg.changes_dir().display()
         ));
     }
+    // Decided before anything is written: a bad `--preset` must not leave a directory behind.
+    let preset = crate::presets::choose_for_new_change(cfg, options.preset, options.schema)?;
     // A prior change with the same name may have been removed by hand (or
     // archived), leaving its sidecar files behind; clear them so this fresh
     // change doesn't silently inherit stale state -- see
@@ -424,7 +433,7 @@ pub fn create_with(cfg: &Config, name: &str, options: CreateOptions<'_>) -> Resu
     if let Err(e) = clear_stale_sidecar_state(cfg, name) {
         eprintln!("warning: failed to clear stale sidecar state for '{name}': {e}");
     }
-    match create_inner(cfg, name, &dir, options) {
+    match create_inner(cfg, name, &dir, options, preset) {
         Ok(()) => load(cfg, name),
         Err(e) => {
             if let Err(cleanup_err) = std::fs::remove_dir_all(&dir) {
@@ -455,6 +464,7 @@ fn create_inner(
     name: &str,
     dir: &std::path::Path,
     options: CreateOptions<'_>,
+    preset: Option<String>,
 ) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
 
@@ -474,14 +484,21 @@ fn create_inner(
     // hardcoding `spec-driven` here silently re-opened the fallback the gate
     // exists to close — every change OpenSpectra created in a custom-schema
     // project recorded a schema it does not use, and `status` then passed.
-    let metadata = ChangeMetadata {
-        schema: Some(
+    // A change that uses a preset records the preset and no schema: the preset decides it.
+    let schema = if preset.is_some() {
+        None
+    } else {
+        Some(
             options
                 .schema
                 .map(str::to_string)
                 .or_else(|| crate::schema::configured_schema_name(cfg))
                 .unwrap_or_else(|| crate::schema::SCHEMA_NAME.to_string()),
-        ),
+        )
+    };
+    let metadata = ChangeMetadata {
+        schema,
+        preset,
         created: Some(today.to_string()),
         created_by: Some(created_by),
         created_with: options.agent.map(str::to_string),
@@ -617,7 +634,7 @@ pub(crate) fn latest_file_mtime(dir: &Path) -> Option<u64> {
 fn raw_created(dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(dir.join(".openspec.yaml")).ok()?;
     let value: serde_yaml::Value = serde_yaml::from_str(&text).ok()?;
-    value.get("schema")?;
+    value.get("schema").or_else(|| value.get("preset"))?;
     match value.get("created")? {
         serde_yaml::Value::String(s) => Some(s.clone()),
         serde_yaml::Value::Number(n) => Some(n.to_string()),
@@ -1545,6 +1562,7 @@ mod tests {
             CreateOptions {
                 schema: Some("bogus"),
                 agent: Some("nope"),
+                ..Default::default()
             },
         )
         .unwrap();

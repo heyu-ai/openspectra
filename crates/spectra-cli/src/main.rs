@@ -520,9 +520,12 @@ enum NewTarget {
         /// Description (accepted for oracle compatibility; the oracle does not store it).
         #[arg(long)]
         description: Option<String>,
-        /// Workflow schema to use.
+        /// Workflow schema to use, with no preset.
         #[arg(long)]
         schema: Option<String>,
+        /// Linked preset to use (default: the first linked preset).
+        #[arg(long)]
+        preset: Option<String>,
         /// AI agent that created this change (e.g., claude, codex, cursor).
         #[arg(long)]
         agent: Option<String>,
@@ -1524,9 +1527,13 @@ fn cmd_templates(
 
 fn status_human(report: &schema::StatusReport) -> String {
     let mut output = format!(
-        "Change: {}\nSchema: {}\n\n",
+        "Change: {}\nSchema: {}\n",
         report.change_name, report.schema_name
     );
+    if let Some(preset) = &report.preset {
+        output.push_str(&format!("Preset: {preset}\n"));
+    }
+    output.push('\n');
     for artifact in &report.artifacts {
         let marker = match artifact.status {
             schema::ArtifactState::Done => "✓",
@@ -1760,11 +1767,17 @@ fn cmd_instructions(
 /// support requires valid UTF-8 and panics (not a recoverable error) on a
 /// path that isn't, which `to_string_lossy` avoids for that rare case.
 fn new_change_json(ch: &change::Change) -> serde_json::Value {
-    json!({
+    let mut value = json!({
         "name": ch.name,
         "dir": ch.dir.to_string_lossy(),
         "started_sha": ch.started_sha,
-    })
+    });
+    // Only a change that uses a preset gets the extra key, so the shape pinned
+    // for every other change is untouched.
+    if let Some(preset) = &ch.metadata.preset {
+        value["preset"] = json!(preset);
+    }
+    value
 }
 
 fn cmd_new_change(
@@ -1780,13 +1793,16 @@ fn cmd_new_change(
         // oracle 3.0.0 的輸出；`Schema:` 是寫進 `.openspec.yaml` 的值（未驗證）。
         println!("✓ Created change: {}", ch.name);
         println!("  Path: {}", cfg.root.join(&ch.dir).display());
-        println!(
-            "  Schema: {}",
-            ch.metadata
-                .schema
-                .as_deref()
-                .unwrap_or(spectra_core::schema::SCHEMA_NAME)
-        );
+        match &ch.metadata.preset {
+            Some(preset) => println!("  Preset: {preset}"),
+            None => println!(
+                "  Schema: {}",
+                ch.metadata
+                    .schema
+                    .as_deref()
+                    .unwrap_or(spectra_core::schema::SCHEMA_NAME)
+            ),
+        }
         if ch.started_sha.is_none() {
             eprintln!(
                 "note: couldn't determine a git baseline for this change; \
@@ -2500,11 +2516,13 @@ fn run() -> Result<i32> {
                 json,
                 description: _,
                 schema,
+                preset,
                 agent,
             } => {
                 let cfg = require_initialized(&root)?;
                 let options = change::CreateOptions {
                     schema: schema.as_deref(),
+                    preset: preset.as_deref(),
                     agent: agent.as_deref(),
                 };
                 cmd_new_change(&cfg, name, *json, options)
